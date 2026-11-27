@@ -23,6 +23,7 @@ npm-debug.log*
 data/*.jsonl
 !data/eval_questions.jsonl
 data/figures/
+logs/
 
 # --- Editor / SO ---
 .DS_Store

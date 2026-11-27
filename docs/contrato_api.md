@@ -1,4 +1,4 @@
-# Contrato de la API (Bloque 0)
+# Contrato de la API
 
 La fuente de verdad es [`backend/app/schemas.py`](../backend/app/schemas.py). Si algo cambia, se avisa al equipo.
 El frontend llama a la API por el proxy de nginx: `POST /api/ask` → `api:8000/ask`.
