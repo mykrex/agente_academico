@@ -61,9 +61,12 @@ TABLE_CAPTION = re.compile(r"^Table\s+\d+\b")
 CONTACT_FOOTNOTE = re.compile(r"corresponding author|e-?mail", re.IGNORECASE)
 FIGURE_PROMPT = """This figure comes from a scientific article. Its caption is:
 "{caption}"
-Describe what the figure shows so that someone who cannot see it can answer questions about it:
-the type of figure (chart, diagram, photo...), axes and labels, the main elements, important values and the main takeaway.
-Only describe what is visible; do not speculate. Plain text in English, at most 150 words."""
+Describe it so that someone who cannot see it can answer questions about it. Write plain English text in three parts:
+Labels: every text label visible in the figure, exactly as written, separated by commas. Do not skip any.
+Layout: where the elements are placed (top, bottom, left, right, center), and the arrows or lines between them,
+written as "A -> B" in the direction of the arrow; for example, which elements are below or above a central element.
+Summary: the type of figure and its main takeaway, in one or two sentences.
+Only describe what is visible; do not speculate. At most 220 words."""
 
 
 # ---------------------------------------------------------------- utilidades

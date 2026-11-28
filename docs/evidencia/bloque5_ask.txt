@@ -1,0 +1,112 @@
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué ventaja ofrece, frente a TCP y UDP, el protocolo de transporte orientado a mensajes que admite varias direcciones de red por asociación?", "session_id": null}'   # q01, texto
+{
+  "answer": {
+    "answer": "Ofrece la capacidad de multi‑homing y rutas redundantes, lo que aumenta la resiliencia y la confiabilidad.",
+    "citations": [
+      {
+        "section": "3. Internet of things (IoT) infrastructure,protocol, application / 3.2. Standard protocol / 3.2.8. SCTP",
+        "page": 4,
+        "chunk_id": "c-b8cd55cfbe42",
+        "kind": "text"
+      }
+    ],
+    "found_in_paper": true
+  },
+  "session_id": "a955f1ce-7dbc-41bd-98ee-e1373c24df78",
+  "latency_ms": 11144,
+  "cache_hit": false,
+  "run_id": "33dcec7f-1787-4508-8cf8-ac1ff62a8875"
+}
+# esperado: 3.2.8. SCTP p.4 — Ofrece multi-homing y rutas redundantes, lo que aumenta la resiliencia y la confiabilidad.
+
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué modelos de aprendizaje automático se compararon para predecir ataques como DoS, escaneo y espionaje en sensores IoT?", "session_id": null}'   # q12, tabla
+{
+  "answer": {
+    "answer": "Los modelos de aprendizaje automático comparados fueron Logistic Regression, Support Vector Machine, Decision Tree, Random Forest y Artificial Neural Network.",
+    "citations": [
+      {
+        "section": "6. Security issue address using artificial intelligence",
+        "page": 10,
+        "chunk_id": "c-9e81a0918de8",
+        "kind": "table"
+      }
+    ],
+    "found_in_paper": true
+  },
+  "session_id": "40407f75-62f3-4d24-acc1-976ff16636c8",
+  "latency_ms": 13422,
+  "cache_hit": false,
+  "run_id": "3651bb8b-6e80-413a-aed3-4f5fdf4d0ed4"
+}
+# esperado: Table 6 p.10 — Regresión logística, SVM, árbol de decisión, random forest y red neuronal artificial (ANN).
+
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué cuatro áreas de aplicación IoT se conectan a la red blockchain en la figura?", "session_id": null}'   # q16, figura
+{
+  "answer": {
+    "answer": "Las cuatro áreas de aplicación IoT que se conectan a la red blockchain en la figura son Smart Home, Smart Healthcare, Wearable Technology y Smart Agriculture.",
+    "citations": [
+      {
+        "section": "7. Security issue address using blockchain technology",
+        "page": 11,
+        "chunk_id": "c-5e88933dfbbf",
+        "kind": "figure"
+      }
+    ],
+    "found_in_paper": true
+  },
+  "session_id": "04f55bdf-3b28-437c-a182-5be75b508214",
+  "latency_ms": 10772,
+  "cache_hit": false,
+  "run_id": "eef3dce8-7a87-461b-b5da-788da5241c66"
+}
+# esperado: Fig. 7 p.11 — Smart home, smart healthcare, wearable technology y smart agriculture.
+
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué porcentaje de dispositivos IoT domésticos sufrió ataques de ransomware en 2019?", "session_id": null}'   # q17, sin respuesta
+{
+  "answer": {
+    "answer": "No está en el artículo.",
+    "citations": [],
+    "found_in_paper": false
+  },
+  "session_id": "91d8c8c6-5fc1-4a78-bee7-373e0cb6779b",
+  "latency_ms": 12190,
+  "cache_hit": false,
+  "run_id": "abc16b02-ec01-4485-8132-e40204a5d52d"
+}
+# esperado: none p.0 — No está en el artículo.
+
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué porcentaje de exactitud alcanza el mejor modelo de ML para detectar ataques DoS en el survey?", "session_id": null}'   # q20, sin respuesta (trampa del porcentaje)
+{
+  "answer": {
+    "answer": "No está en el artículo.",
+    "citations": [],
+    "found_in_paper": false
+  },
+  "session_id": "a4253149-06b5-4efb-acd0-c11607453a45",
+  "latency_ms": 14370,
+  "cache_hit": false,
+  "run_id": "77a48b03-f7f2-4db5-a7be-8f6d1ed654a4"
+}
+# esperado: none p.0 — No está en el artículo.
+
+$ curl -s localhost:8000/ask -d '{"question": "¿Qué ventaja ofrece, frente a TCP y UDP, el protocolo de transporte orientado a mensajes que admite varias direcciones de red por asociación?", "session_id": null}'   # q01, repetida -> caché
+{
+  "answer": {
+    "answer": "Ofrece la capacidad de multi‑homing y rutas redundantes, lo que aumenta la resiliencia y la confiabilidad.",
+    "citations": [
+      {
+        "section": "3. Internet of things (IoT) infrastructure,protocol, application / 3.2. Standard protocol / 3.2.8. SCTP",
+        "page": 4,
+        "chunk_id": "c-b8cd55cfbe42",
+        "kind": "text"
+      }
+    ],
+    "found_in_paper": true
+  },
+  "session_id": "27198d76-07e6-4fce-a896-1d7431880c3f",
+  "latency_ms": 4,
+  "cache_hit": true,
+  "run_id": "30c06a24-b799-4813-8cef-2165092da3f0"
+}
+# esperado: 3.2.8. SCTP p.4 — Ofrece multi-homing y rutas redundantes, lo que aumenta la resiliencia y la confiabilidad.
+

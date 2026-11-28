@@ -7,3 +7,4 @@ psycopg-pool==3.3.3
 redis==8.2.0
 opensearch-py[async]==3.2.0
 httpx==0.28.1
+pydantic-ai-slim[openai]==2.77.0

@@ -1,0 +1,51 @@
+$ curl -s localhost:8000/ask -d '{"question":"¿Qué es MQTT?","session_id":null}'
+{
+    "answer": {
+        "answer": "MQTT es un protocolo de mensajería ligero para publicar y suscribirse, diseñado para dispositivos limitados, bajo ancho de banda, alta latencia y redes poco confiables, con principios de minimizar recursos y garantizar confiabilidad.",
+        "citations": [
+            {
+                "section": "3. Internet of things (IoT) infrastructure,protocol, application / 3.2. Standard protocol / 3.2.1. MQTT",
+                "page": 3,
+                "chunk_id": "c-7a28947d9171",
+                "kind": "text"
+            }
+        ],
+        "found_in_paper": true
+    },
+    "session_id": "90277001-4331-49ee-9ba2-f67749c9f6e5",
+    "latency_ms": 9587,
+    "cache_hit": false,
+    "run_id": "9527b957-3abe-4f04-9ca8-fd9635443af1"
+}
+$ curl -s localhost:8000/ask -d '{"question":"¿y para qué tipo de dispositivos es adecuado?","session_id":"90277001-4331-49ee-9ba2-f67749c9f6e5"}'
+{
+    "answer": {
+        "answer": "MQTT es un protocolo de mensajería ligero diseñado para dispositivos limitados, de bajo ancho de banda, alta latencia y redes poco confiables, ideal para dispositivos de bajo nivel conectados como en M2M o IoT.",
+        "citations": [
+            {
+                "section": "3. Internet of things (IoT) infrastructure,protocol, application / 3.2. Standard protocol / 3.2.1. MQTT",
+                "page": 3,
+                "chunk_id": "c-7a28947d9171",
+                "kind": "text"
+            }
+        ],
+        "found_in_paper": true
+    },
+    "session_id": "90277001-4331-49ee-9ba2-f67749c9f6e5",
+    "latency_ms": 13389,
+    "cache_hit": false,
+    "run_id": "3ac48f39-9b19-4b31-939d-a34097fe6c08"
+}
+# historial en Redis (session:90277001-4331-49ee-9ba2-f67749c9f6e5) y mensajes en Postgres:
+{"role": "user", "content": "¿Qué es MQTT?"}
+{"role": "assistant", "content": "MQTT es un protocolo de mensajería ligero para publicar y suscribirse, diseñado para d
+{"role": "user", "content": "¿y para qué tipo de dispositivos es adecuado?"}
+{"role": "assistant", "content": "MQTT es un protocolo de mensajería ligero diseñado para dispositivos limitados, de baj
+   role    |                                     content                                      
+-----------+----------------------------------------------------------------------------------
+ user      | ¿Qué es MQTT?
+ assistant | MQTT es un protocolo de mensajería ligero para publicar y suscribirse, diseñado 
+ user      | ¿y para qué tipo de dispositivos es adecuado?
+ assistant | MQTT es un protocolo de mensajería ligero diseñado para dispositivos limitados, 
+(4 rows)
+

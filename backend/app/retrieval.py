@@ -2,17 +2,17 @@
 
 - bm25(q, k):   búsqueda léxica (analizador english) sobre text, caption y section.
 - knn(q, k):    búsqueda semántica con el embedding de la consulta (Qwen3-Embedding vía vLLM).
-- hybrid(q, k): fusión RRF de los top-20 de cada una → top-k.
+- hybrid(q, k): fusión RRF de los top-20 de cada una → top-k (la misma consulta para las dos).
+- hybrid_mixed(query_en, question, k): la que usa el agente. BM25 recibe palabras clave en inglés
+  (el índice usa el analizador english) y kNN la pregunta en el idioma del usuario (el embedding es
+  multilingüe y traducir le quita precisión). Es la mejor configuración en data/eval_retrieval.md.
 
-La consulta debe llegar **en inglés** (el paper y el analizador están en inglés): el agente la
-traduce antes de llamar a search_paper, y la evaluación usa rewrite_query() para hacer lo mismo.
 Todas las búsquedas excluyen por defecto la bibliografía y la portada.
 """
 
 import asyncio
 import hashlib
 import json
-import time
 
 import httpx
 from opensearchpy import AsyncOpenSearch
@@ -140,14 +140,17 @@ async def hybrid(query: str, k: int = settings.top_k, candidates: int = CANDIDAT
     return rrf([lexical, semantic], k)
 
 
+async def hybrid_mixed(
+    query_en: str, question: str, k: int = settings.top_k, candidates: int = CANDIDATES, **filter_options
+) -> list[Chunk]:
+    """RRF de BM25(query_en) y kNN(question): cada método recibe la consulta con la que mejor funciona."""
+    lexical, semantic = await asyncio.gather(
+        bm25(query_en, candidates, **filter_options), knn(question, candidates, **filter_options)
+    )
+    return rrf([lexical, semantic], k)
+
+
 SEARCHES = {"bm25": bm25, "knn": knn, "hybrid": hybrid}
-
-
-async def search(query: str, mode: str = "hybrid", k: int = settings.top_k) -> tuple[list[Chunk], int]:
-    """Búsqueda por nombre de modo; devuelve (chunks, retrieval_ms) para registrar en runs."""
-    start = time.perf_counter()
-    chunks = await SEARCHES[mode](query, k)
-    return chunks, round((time.perf_counter() - start) * 1000)
 
 
 # ---------------------------------------------------------------- consulta en inglés
@@ -160,8 +163,8 @@ Do not add anything that is not in the question. Output only the query, with no 
 async def rewrite_query(question: str) -> str:
     """Consulta de búsqueda en inglés con el LLM (nemotron-3-nano:4b, temperature=0, sin "thinking").
 
-    El agente hace esta traducción por su cuenta (lo pide el system prompt); esta función la usa la
-    evaluación para medir la recuperación con el mismo tipo de consulta.
+    Solo la usa la evaluación (scripts/eval_retrieval.py) para la parte BM25; en el agente, el LLM
+    escribe las palabras clave en inglés como argumento query_en de search_paper.
     """
     async with httpx.AsyncClient(timeout=60) as http:
         response = await http.post(

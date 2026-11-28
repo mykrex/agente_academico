@@ -1,6 +1,6 @@
 # Índice de OpenSearch
 
-Lo crea la ingesta (`ingest/ingest.py`, función `index_body()`). Lo usan la recuperación y el agente (Bloque 5).
+Lo crea la ingesta (`ingest/ingest.py`, función `index_body()`). Lo usan la recuperación y el agente.
 
 - **Nombre:** `paper_chunks` (variable `OPENSEARCH_INDEX`).
 - **Un documento por chunk.** `_id` es el `id` del chunk.
@@ -118,4 +118,4 @@ POST paper_chunks/_search
 }
 ```
 
-La búsqueda híbrida (Bloque 4) combina los dos top-20 con RRF (k=60) y se queda con el top-5.
+La búsqueda que usa el agente es `hybrid_mixed` (`backend/app/retrieval.py`): BM25 con palabras clave en inglés + k-NN con la pregunta en el idioma del usuario, fusionados con RRF (k=60) sobre los dos top-20 → top-5. Es la mejor configuración en `data/eval_retrieval.md`.

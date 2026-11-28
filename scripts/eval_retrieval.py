@@ -1,5 +1,6 @@
 """Evaluación de la recuperación: Hit@1/3/5 y MRR@5 de bm25 / knn / hybrid, con la pregunta original
-(español) y con la consulta reescrita en inglés por el LLM (lo mismo que hará el agente).
+(español) y con la consulta reescrita en inglés por el LLM, más hybrid_mixed (la del agente: BM25 con
+la consulta en inglés + kNN con la pregunta original).
 
 Corre dentro de la imagen de la API (usa backend/app/retrieval.py, OpenSearch, Redis, vLLM y Ollama):
 
@@ -39,6 +40,7 @@ K = 5  # se recuperan 5 chunks (top-k del agente)
 CUTOFFS = [1, 3, 5]  # Hit@1/3/5: con pocos chunks buscables Hit@5 se satura y no distingue métodos
 CUTOFFS_AGREEMENT = [1, 5]
 MODES = ["bm25", "knn", "hybrid"]
+MIXED = "hybrid_mixed"  # la que usa el agente (retrieval.hybrid_mixed)
 LANGS = {"es": "pregunta original (es)", "en": "consulta traducida (en)"}
 AGREEMENT_CATEGORIES = ["los dos", "solo bm25", "solo knn", "ninguno"]
 
@@ -100,7 +102,17 @@ async def main() -> None:
     queries_en = await english_queries(questions, args.queries_cache)
     stats_before = await retrieval.embed_cache_stats()
 
-    rows, timings = [], {m: [] for m in MODES}
+    rows, timings = [], {m: [] for m in [*MODES, MIXED]}
+
+    def add_row(q, lang, mode, query, chunks):
+        rank = next((i for i, c in enumerate(chunks, start=1) if is_hit(c, q)), 0) if q["type"] != "none" else ""
+        rows.append({
+            "id": q["id"], "type": q["type"], "lang": lang, "mode": mode, "query": query,
+            "expected_section": q["expected_section"], "expected_page": q.get("expected_page"),
+            "hit_rank": rank, "top1_score": round(chunks[0].score, 4) if chunks else "",
+            "top5": " | ".join(describe(c) for c in chunks),
+        })
+
     for q in questions:
         for lang in LANGS:
             query = q["question"] if lang == "es" else queries_en[q["question"]]
@@ -108,13 +120,12 @@ async def main() -> None:
                 start = time.perf_counter()
                 chunks = await retrieval.SEARCHES[mode](query, K)
                 timings[mode].append((time.perf_counter() - start) * 1000)
-                rank = next((i for i, c in enumerate(chunks, start=1) if is_hit(c, q)), 0) if q["type"] != "none" else ""
-                rows.append({
-                    "id": q["id"], "type": q["type"], "lang": lang, "mode": mode, "query": query,
-                    "expected_section": q["expected_section"], "expected_page": q.get("expected_page"),
-                    "hit_rank": rank, "top1_score": round(chunks[0].score, 4) if chunks else "",
-                    "top5": " | ".join(describe(c) for c in chunks),
-                })
+                add_row(q, lang, mode, query, chunks)
+        # la configuración del agente: BM25 con la consulta en inglés + kNN con la pregunta original
+        start = time.perf_counter()
+        chunks = await retrieval.hybrid_mixed(queries_en[q["question"]], q["question"], K)
+        timings[MIXED].append((time.perf_counter() - start) * 1000)
+        add_row(q, "mixed", MIXED, f"bm25: {queries_en[q['question']]} | knn: {q['question']}", chunks)
     stats_after = await retrieval.embed_cache_stats()
 
     # ---- acuerdo BM25 / kNN por pregunta e idioma (se agrega a cada fila del CSV)
@@ -151,6 +162,10 @@ async def main() -> None:
             hits_at = " | ".join(f"{mean(hit(r, c) for r in ranks):.2f}" for c in CUTOFFS)
             mrr = mean(1.0 / r if r else 0.0 for r in ranks)
             lines.append(f"| {mode} | {lang_label} | {hits_at} | {mrr:.2f} |")
+    ranks = [rank_of[q["id"], "mixed", MIXED] for q in answerable]
+    hits_at = " | ".join(f"{mean(hit(r, c) for r in ranks):.2f}" for c in CUTOFFS)
+    mrr = mean(1.0 / r if r else 0.0 for r in ranks)
+    lines.append(f"| **{MIXED}** (agente) | BM25: traducida (en) + kNN: original (es) | {hits_at} | {mrr:.2f} |")
 
     # ---- acuerdo entre métodos y qué hace la híbrida en cada caso
     lines += [
@@ -174,11 +189,12 @@ async def main() -> None:
         "",
         f"Posición del primer chunk correcto en el top-{K} (– = no aparece):",
         "",
-        "| Pregunta | Tipo | Esperado | " + " | ".join(f"{m} {lang}" for lang in LANGS for m in MODES) + " |",
-        "|---|---|---|" + "---|" * (len(LANGS) * len(MODES)),
+        "| Pregunta | Tipo | Esperado | " + " | ".join(f"{m} {lang}" for lang in LANGS for m in MODES) + f" | {MIXED} |",
+        "|---|---|---|" + "---|" * (len(LANGS) * len(MODES) + 1),
     ]
     for q in answerable:
         cells = [str(rank_of[q["id"], lang, m] or "–") for lang in LANGS for m in MODES]
+        cells.append(str(rank_of[q["id"], "mixed", MIXED] or "–"))
         lines.append(f"| {q['id']} | {q['type']} | {q['expected_section'][:40]} | " + " | ".join(cells) + " |")
 
     # ---- preguntas sin respuesta: puntaje del top-1 frente a las que sí tienen

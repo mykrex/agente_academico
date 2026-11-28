@@ -51,7 +51,7 @@ Caso sin evidencia (pregunta fuera del paper):
 ```json
 {
   "answer": {
-    "answer": "No se encuentra en el artículo.",
+    "answer": "No está en el artículo.",
     "citations": [],
     "found_in_paper": false
   },
@@ -94,4 +94,4 @@ interface AskResponse {
 }
 ```
 
-Los endpoints de `/admin` (`/admin/stats`, `/admin/runs`, con el header `X-Admin-Token`) se documentan en el Bloque 5.
+Los endpoints de `/admin` (`/admin/stats`, `/admin/runs`, con el header `X-Admin-Token`) se documentan.
