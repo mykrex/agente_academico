@@ -14,6 +14,14 @@ interface Message {
 
 const SESSION_KEY = "session_id";
 const MESSAGES_KEY = "chat_messages";
+const EXAMPLES = [
+  "¿Cuáles son las tres tecnologías emergentes que los autores concluyen que pueden hacer más seguros los sistemas IoT?",
+  "¿Qué ejemplo dan los autores de una decisión que debe tomarse antes de que ocurra el evento, para justificar el uso de aprendizaje automático en IoT?",
+  "¿Qué modelos de aprendizaje automático se compararon para predecir ataques como DoS, escaneo y espionaje en sensores IoT?",
+  "¿Qué cuatro áreas de aplicación IoT se conectan a la red blockchain en la figura?",
+  "¿Qué porcentaje de exactitud alcanza el mejor modelo de ML para detectar ataques DoS en el survey?",
+];
+
 const KIND_LABEL: Record<Citation["kind"], string> = { text: "Texto", table: "Tabla", figure: "Figura" };
 
 export default function Chat() {
@@ -39,9 +47,13 @@ export default function Chat() {
     return () => clearInterval(id);
   }, [busy]);
 
-  async function send(e: FormEvent) {
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const question = input.trim();
+    void send(input);
+  }
+
+  async function send(raw: string) {
+    const question = raw.trim();
     if (!question || busy) return;
 
     setMessages((m) => [...m, { role: "user", text: question }]);
@@ -95,7 +107,18 @@ export default function Chat() {
       </header>
 
       <section className="messages">
-        {messages.length === 0 && <p className="empty">Haz una pregunta sobre el artículo.</p>}
+        {messages.length === 0 && (
+          <div className="empty">
+            <p>Escribe tu pregunta sobre el artículo, o prueba un ejemplo:</p>
+            <ul className="examples">
+              {EXAMPLES.map((q) => (
+                <li key={q}>
+                  <button type="button" onClick={() => send(q)} disabled={busy}>{q}</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {messages.map((m, i) => (
           <div key={i} className={`bubble ${m.role} ${m.found === false ? "not-found" : ""}`}>
@@ -137,7 +160,7 @@ export default function Chat() {
         </div>
       )}
 
-      <form onSubmit={send}>
+      <form onSubmit={onSubmit}>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}

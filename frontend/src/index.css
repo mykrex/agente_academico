@@ -181,6 +181,34 @@ nav a.active { background: var(--primary-soft); color: var(--primary); }
   margin: auto;
   color: var(--muted);
   text-align: center;
+  max-width: 100%;
+}
+.empty > p { margin: 0 0 1rem; }
+ 
+.examples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem;
+}
+.examples button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.5rem 1rem;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  text-align: left;
+  max-width: 100%;
+}
+.examples button:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
 }
  
 .bubble {
