@@ -11,7 +11,7 @@ LLM_MODEL="${LLM_MODEL:-nemotron-3-nano:4b}"
 VLM_MODEL="${VLM_MODEL:-qwen2.5vl:7b}"
 EMBED_MODEL="${EMBED_MODEL:-Qwen/Qwen3-Embedding-0.6B}"
 EMBED_PORT="${EMBED_PORT:-8001}"
-EMBED_MAX_LEN="${EMBED_MAX_LEN:-1024}"          # chunks de ~512 tokens + instrucción de la consulta
+EMBED_MAX_LEN="${EMBED_MAX_LEN:-2048}"          # chunks ≤512 tokens; 2048 = margen de seguridad
 OLLAMA_CTX="${OLLAMA_CONTEXT_LENGTH:-8192}"      # el default en esta Mac es 4096: no caben 5 chunks + historial
 VLLM_VENV="${VLLM_METAL_VENV:-$HOME/.venv-vllm-metal}"
 

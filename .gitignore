@@ -24,9 +24,13 @@ data/*.jsonl
 !data/eval_questions.jsonl
 data/figures/
 logs/
+output/
 
 # --- Editor / SO ---
 .DS_Store
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# --- Otros ---
+data/paper.pdf

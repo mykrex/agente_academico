@@ -1,0 +1,6 @@
+# Contexto de construcción de la ingesta (raíz del repo): lista blanca.
+# Así .env, data/, node_modules, etc. nunca entran a una imagen.
+*
+!ingest/requirements.txt
+!ingest/ingest.py
+!backend/app/schemas.py

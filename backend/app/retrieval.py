@@ -1,4 +1,4 @@
-"""OpenSearch: búsqueda BM25, k-NN e híbrida (se implementa en el Bloque 4)."""
+"""OpenSearch: búsqueda BM25, k-NN e híbrida (se implementa mas adelante)."""
 
 from opensearchpy import AsyncOpenSearch
 
