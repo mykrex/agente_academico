@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # Modelos (nativos en el host)
     ollama_base_url: str = "http://host.docker.internal:11434/v1"
     llm_model: str = "nemotron-3-nano:4b"
-    llm_thinking: bool = True  # modo "thinking" de nemotron (ver CLAUDE.md, Bloque 5)
+    llm_thinking: bool = True  # modo "thinking" de nemotron
     llm_timeout_seconds: float = 120  # tope de una respuesta completa del agente
     embed_base_url: str = "http://host.docker.internal:8001/v1"
     embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
