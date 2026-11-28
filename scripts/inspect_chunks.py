@@ -1,4 +1,4 @@
-"""Resumen de data/chunks.jsonl (aceptación del Bloque 3). Solo stdlib.
+"""Resumen de data/chunks.jsonl. Solo stdlib.
 
 Uso:  python3 scripts/inspect_chunks.py [ruta]   (por defecto data/chunks.jsonl)
 """
@@ -36,12 +36,23 @@ def main() -> None:
     print(f"Chunk más largo: {longest['tokens']} tokens ({longest['id']}, {longest['kind']}, p.{longest['page']})")
     print(f"Chunks > {MAX_TOKENS} tokens: {len(over)} {over if over else ''}")
     print(f"Referencias (is_reference): {sum(1 for c in chunks if c.get('is_reference'))}")
-    print(f"\nSecciones distintas ({len(sections)}):")
+    print(f"Portada (is_front_matter): {sum(1 for c in chunks if c.get('is_front_matter'))}")
+    print(f"\nSecciones distintas ({len(sections)}):  [P] = portada, [R] = referencias")
+    flags = {c["section"]: "[P]" if c.get("is_front_matter") else "[R]" if c.get("is_reference") else "   " for c in chunks}
     for section, n in sections.items():
-        print(f"  {n:3d}  {section}")
+        print(f"  {n:3d} {flags[section]} {section}")
+
+    print("\nTablas y figuras (pie, página, # de chunks):")
+    groups: dict[tuple, list] = {}
+    for c in chunks:
+        if c["kind"] != "text":
+            groups.setdefault((c["kind"], c.get("caption") or f"(sin pie) {c['id']}"), []).append(c)
+    for (kind, caption), parts in groups.items():
+        tokens = "+".join(str(p["tokens"]) for p in parts)
+        print(f"  {kind:6s} p.{parts[0]['page']:<3d} {len(parts)} chunk(s) [{tokens} tokens]  {short(caption, 90)}")
 
     for kind in ("text", "table", "figure"):
-        candidates = [c for c in chunks if c["kind"] == kind and not c.get("is_reference")]
+        candidates = [c for c in chunks if c["kind"] == kind and not c.get("is_reference") and not c.get("is_front_matter")]
         # ejemplo representativo: el primero con cuerpo (≥100 tokens), no la línea suelta de la portada
         example = next((c for c in candidates if c["tokens"] >= 100), candidates[0] if candidates else None)
         print(f"\n--- Ejemplo kind={kind} ---")

@@ -1,6 +1,6 @@
 """Ingesta one-shot: PDF → chunks → embeddings → OpenSearch.
 
-Etapas (CLAUDE.md, Bloque 3):
+Etapas:
   1. parse    Docling convierte el PDF; HybridChunker parte el texto; las tablas se arman aparte.
   2. figures  Cada figura con pie se describe con qwen2.5vl:7b (Ollama en el host).
   3. embed    vLLM /v1/embeddings (Qwen3-Embedding-0.6B) en lotes.
@@ -18,13 +18,14 @@ import time
 from functools import cache
 from pathlib import Path
 
+import pypdfium2 as pdfium  # viene con docling; se usa para leer pies de tabla que Docling no vinculó
 import requests
 from docling.chunking import HybridChunker
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import LayoutObjectDetectionOptions, PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
-from docling_core.types.doc import ContentLayer, DoclingDocument, SectionHeaderItem
+from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, SectionHeaderItem
 from opensearchpy import OpenSearch, helpers
 from pydantic_settings import BaseSettings
 from transformers import AutoTokenizer
@@ -54,6 +55,10 @@ CHUNKER_MAX_TOKENS = 448  # < 512: deja margen para la ruta de sección completa
 MIN_FIGURE_SIDE_PT = 100  # descarta íconos/logos (ORCID, crossmark, Elsevier miden ≤ 72 pt)
 EMBED_BATCH = 16
 REFERENCE_TITLES = {"references", "bibliography", "referencias"}
+FRONT_MATTER = "Front matter"  # sección de lo que va antes del primer encabezado
+CAPTION_STRIP_PT = 22  # alto de la franja encima de una tabla donde se busca su pie ("Table N" + título)
+TABLE_CAPTION = re.compile(r"^Table\s+\d+\b")
+CONTACT_FOOTNOTE = re.compile(r"corresponding author|e-?mail", re.IGNORECASE)
 FIGURE_PROMPT = """This figure comes from a scientific article. Its caption is:
 "{caption}"
 Describe what the figure shows so that someone who cannot see it can answer questions about it:
@@ -78,9 +83,22 @@ def embed_input(section: str, text: str) -> str:
     return f"{section}\n{text}"
 
 
+MD_LINK = re.compile(r"\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(https?://[^)\s]*\)")
+
+
 def clean_text(text: str) -> str:
-    """Quita los guiones suaves del PDF ("com­ parison" → "comparison") y espacios sobrantes."""
+    """Quita los guiones suaves del PDF ("com­ parison" → "comparison") y las URLs de los links
+    markdown ("[texto](http://refhub...)" → "texto"): en las referencias solo sumaban tokens."""
+    text = MD_LINK.sub(r"\1", text)
     return re.sub(r"­\s*", "", text).strip()
+
+
+def compact_table_row(line: str) -> str:
+    """'| a     |   b  |' → '| a | b |' y el separador de cientos de guiones → '|---|---|'."""
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    if all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+        return "|" + "---|" * len(cells)
+    return "| " + " | ".join(cells) + " |"
 
 
 def make_record(kind: str, text: str, section: str, page: int, caption: str | None = None, id_key: str | None = None) -> dict:
@@ -93,21 +111,38 @@ def make_record(kind: str, text: str, section: str, page: int, caption: str | No
         **chunk.model_dump(exclude={"score"}),
         "tokens": count_tokens(embed_input(section, text)),
         "is_reference": last in REFERENCE_TITLES,
+        "is_front_matter": False,  # lo marca main() con las secciones de portada
     }
 
 
-def pack(head: str, parts: list[str], sep: str, section: str) -> list[str]:
-    """Agrupa `parts` en textos `head + parts` que quepan en max_tokens (head se repite en cada uno)."""
+def pack_greedy(head: str, parts: list[str], sep: str, section: str, limit: int) -> list[str]:
+    """Agrupa `parts` en textos `head + parts` de hasta `limit` tokens (head se repite en cada uno)."""
     texts, current = [], []
     for part in parts:
         candidate = head + sep.join(current + [part])
-        if current and count_tokens(embed_input(section, candidate)) > settings.max_tokens:
+        if current and count_tokens(embed_input(section, candidate)) > limit:
             texts.append(head + sep.join(current))
             current = []
         current.append(part)
     if current:
         texts.append(head + sep.join(current))
     return texts
+
+
+def pack(head: str, parts: list[str], sep: str, section: str) -> list[str]:
+    """Como pack_greedy con max_tokens, pero si hay que partir, los pedazos quedan parejos
+    (p. ej. 330 + 330 en vez de 492 + 167): se busca el límite más chico que da el mismo número."""
+    texts = pack_greedy(head, parts, sep, section, settings.max_tokens)
+    if len(texts) == 1:
+        return texts
+    low, high = 1, settings.max_tokens
+    while low < high:
+        mid = (low + high) // 2
+        if len(pack_greedy(head, parts, sep, section, mid)) <= len(texts):
+            high = mid
+        else:
+            low = mid + 1
+    return pack_greedy(head, parts, sep, section, low)
 
 
 # ---------------------------------------------------------------- secciones
@@ -129,23 +164,31 @@ def heading_number(title: str) -> str | None:
 
 
 def section_resolver(doc: DoclingDocument):
-    """Devuelve una función encabezado → ruta "3. Results / 3.1. ...".
+    """Devuelve (resolve, front_sections).
 
-    Docling entrega todos los encabezados al mismo nivel y el orden de lectura puede fallar en
-    PDFs de dos columnas, así que la jerarquía se reconstruye con la numeración ("3.1" → padre "3"),
-    no con el orden. Si un encabezado no tiene número (o no se encuentra su padre) se usa tal cual.
+    resolve: encabezado → ruta "3. Results / 3.1. ...". Docling entrega todos los encabezados al
+    mismo nivel y el orden de lectura puede fallar en PDFs de dos columnas, así que la jerarquía se
+    reconstruye con la numeración ("3.1" → padre "3"), no con el orden. Si un encabezado no tiene
+    número (o no se encuentra su padre) se usa tal cual.
+
+    front_sections: portada = encabezados sin número antes del primer encabezado numerado
+    (nombre de la revista, título del artículo con autores y afiliaciones, "Article info"), salvo
+    el Abstract, que sí es contenido. Sus chunks se marcan is_front_matter para filtrarlos.
     """
-    titles = {}
+    titles, front, seen_numbered = {}, {FRONT_MATTER}, False
     for item, _ in doc.iterate_items():
         if isinstance(item, SectionHeaderItem):
             title = clean_heading(item.text)
             number = heading_number(title)
             if number and number not in titles:
                 titles[number] = title
+            seen_numbered = seen_numbered or number is not None
+            if not seen_numbered and title.lower() != "abstract":
+                front.add(title)
 
     def resolve(heading: str | None) -> str:
         if not heading:
-            return "Front matter"
+            return FRONT_MATTER
         title = clean_heading(heading)
         number = heading_number(title)
         if number is None:
@@ -154,7 +197,7 @@ def section_resolver(doc: DoclingDocument):
         parents = [titles.get(".".join(parts[:i])) for i in range(1, len(parts))]
         return " / ".join([p for p in parents if p] + [title])
 
-    return resolve
+    return resolve, front
 
 
 def heading_of_items(doc: DoclingDocument) -> dict[str, str | None]:
@@ -182,11 +225,48 @@ def parse() -> DoclingDocument:
     return converter.convert(settings.paper_path).document
 
 
+def recover_table_captions(doc: DoclingDocument) -> dict[str, str]:
+    """Pies de tabla que Docling no vinculó → {self_ref de la tabla: pie}.
+
+    En algunas tablas Docling parte el pie en "Table 2" (caption suelto) + el título (texto suelto, o
+    pegado a un párrafo vecino) y no lo asocia a la tabla. Para esas se lee del PDF el texto de la
+    franja justo encima de la tabla (donde va el pie) y se acepta solo si empieza con "Table N".
+    Los pedazos sueltos del pie se sacan del flujo de texto para que no queden en los chunks de texto.
+    """
+    pdf = pdfium.PdfDocument(settings.paper_path)
+    recovered = {}
+    for table in doc.tables:
+        if table.captions or not table.prov:
+            continue
+        page, box = table.prov[0].page_no, table.prov[0].bbox  # coordenadas PDF (origen abajo a la izq.)
+        strip = pdf[page - 1].get_textpage().get_text_bounded(left=box.l - 3, bottom=box.t, right=box.r, top=box.t + CAPTION_STRIP_PT)
+        caption = clean_text(" ".join(strip.split()))
+        match = TABLE_CAPTION.match(caption)
+        if not match:
+            print(f"  tabla sin pie p.{page} (no se encontró 'Table N' encima)")
+            continue
+        recovered[table.self_ref] = caption
+        label, title = match.group(0), caption[match.end() :].strip()
+        for item in doc.texts:
+            if item.parent and item.parent.cref.startswith(("#/tables", "#/pictures")):
+                continue  # pie ya vinculado a otra tabla/figura (puede tener el mismo título)
+            if page not in {p.page_no for p in item.prov}:
+                continue
+            if item.text.strip() in {label, title, caption}:
+                item.content_layer = ContentLayer.FURNITURE
+            elif title and title in item.text:
+                item.text = item.text.replace(title, "", 1).strip()
+    pdf.close()
+    return recovered
+
+
 def text_only_copy(doc: DoclingDocument) -> DoclingDocument:
-    """Copia del documento sin tablas ni figuras (ni sus pies).
+    """Copia del documento sin tablas ni figuras (ni sus pies) ni notas de contacto.
 
     El chunker solo recorre la capa BODY; al pasar tablas y figuras a FURNITURE no se mezclan con el
     texto vecino (merge_peers las juntaba) ni se duplican sus pies: van en sus propios chunks.
+    Las notas al pie "Corresponding author" / "E-mail addresses" de la portada se colaban en el
+    primer chunk de la Introducción; no aportan contenido y se quitan.
     """
     copy = doc.model_copy(deep=True)
 
@@ -197,6 +277,9 @@ def text_only_copy(doc: DoclingDocument) -> DoclingDocument:
 
     for item in [*copy.tables, *copy.pictures]:
         hide(item)
+    for item in copy.texts:
+        if item.label == DocItemLabel.FOOTNOTE and CONTACT_FOOTNOTE.search(item.text):
+            item.content_layer = ContentLayer.FURNITURE
     return copy
 
 
@@ -214,15 +297,17 @@ def text_chunks(doc: DoclingDocument, resolve) -> list[dict]:
     return records
 
 
-def table_chunks(doc: DoclingDocument, resolve, heading_of: dict) -> list[dict]:
-    """Cada tabla es su propio chunk en markdown; si no cabe, se parte por filas repitiendo el encabezado."""
+def table_chunks(doc: DoclingDocument, resolve, heading_of: dict, recovered_captions: dict) -> list[dict]:
+    """Cada tabla es su propio chunk en markdown compacto; si no cabe, se parte por filas repitiendo el encabezado."""
     records = []
     for table in doc.tables:
-        # export_to_markdown ya antepone el pie: nos quedamos solo con las filas "|" y lo agregamos una vez
-        lines = [line for line in table.export_to_markdown(doc=doc).splitlines() if line.startswith("|")]
+        # export_to_markdown ya antepone el pie: nos quedamos solo con las filas "|" y lo agregamos una vez.
+        # Docling rellena las celdas con espacios y guiones hasta el ancho de la columna: se compactan.
+        markdown = table.export_to_markdown(doc=doc)
+        lines = [compact_table_row(line) for line in markdown.splitlines() if line.startswith("|")]
         if len(lines) < 3:
             continue
-        caption = clean_text(table.caption_text(doc)) or None
+        caption = clean_text(table.caption_text(doc)) or recovered_captions.get(table.self_ref)
         section = resolve(heading_of.get(table.self_ref))
         head = (f"{caption}\n\n" if caption else "") + "\n".join(lines[:2]) + "\n"
         for text in pack(head, lines[2:], "\n", section):
@@ -268,6 +353,8 @@ def figure_chunks(doc: DoclingDocument, resolve, heading_of: dict) -> list[dict]
             figures.append((picture, caption))
 
     settings.figures_dir.mkdir(parents=True, exist_ok=True)
+    for old in settings.figures_dir.glob("p*_*.png"):  # PNGs de una ingesta anterior
+        old.unlink()
     records = []
     for i, (picture, caption) in enumerate(figures):
         page = picture.prov[0].page_no
@@ -322,6 +409,7 @@ def index_body() -> dict:
                 "caption": {"type": "text", "analyzer": "english"},
                 "tokens": {"type": "integer"},
                 "is_reference": {"type": "boolean"},
+                "is_front_matter": {"type": "boolean"},
                 "embedding": {
                     "type": "knn_vector",
                     "dimension": settings.embed_dim,
@@ -382,14 +470,19 @@ def main() -> None:
 
     print(f"[1/4] parse: {settings.paper_path} (layout {settings.layout_preset})")
     doc = parse()
-    resolve, heading_of = section_resolver(doc), heading_of_items(doc)
-    records = text_chunks(doc, resolve) + table_chunks(doc, resolve, heading_of)
+    recovered = recover_table_captions(doc)  # antes de partir el texto: saca del flujo los pies sueltos
+    (resolve, front_sections), heading_of = section_resolver(doc), heading_of_items(doc)
+    records = text_chunks(doc, resolve) + table_chunks(doc, resolve, heading_of, recovered)
     print(f"  {len(doc.pages)} páginas → {len(records)} chunks de texto/tabla ({time.time() - start:.0f}s)")
+    print(f"  pies de tabla recuperados del PDF: {len(recovered)}")
 
     print(f"[2/4] figures: {settings.vlm_model}")
     records += figure_chunks(doc, resolve, heading_of)
     records.sort(key=lambda r: r["page"])  # orden estable por página, para leer el JSONL
     unique_ids(records)
+    for r in records:
+        r["is_front_matter"] = r["section"] in front_sections
+    print(f"  portada (is_front_matter): {sorted(front_sections)}")
 
     too_long = [(r["id"], r["tokens"]) for r in records if r["tokens"] > settings.max_tokens]
     if too_long:
