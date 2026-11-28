@@ -4,7 +4,7 @@ Agente que responde preguntas **solo** sobre un artículo científico (un survey
 la sección y la página de donde sale cada respuesta y rechazando lo que el artículo no dice. Todo corre en
 local: los modelos en la Mac (GPU Metal) y el resto en Docker con un solo `docker compose up`.
 
-**Integrantes:** PENDIENTE (nombre de Persona A) · PENDIENTE (nombre de Persona B)
+**Integrantes:** (Maria Quetzalli Ramirez Martinez) · PENDIENTE (nombre de Persona B)
 
 ## Cómo se cubre la rúbrica
 
@@ -161,16 +161,17 @@ unificada y sin GPU NVIDIA. Software: macOS 26.6.2, Docker 28.1.1, Ollama 0.33.3
   `search_paper`** (0/5) y respondía de memoria; con thinking llama a la tool siempre, cita y rechaza bien, en
   10–18 s por respuesta. Un tope de `max_tokens=3072` por llamada evita razonamientos desbocados.
 
-**RAM medida en la demo:** PENDIENTE (llenar con `docker stats --no-stream`, `ollama ps` y el RSS de vLLM:
-`ps -o rss= -p $(pgrep -f "vllm serve")`).
+**RAM medida en la demo:**
 
-| Componente                                               | RAM       |
-| -------------------------------------------------------- | --------- |
-| Contenedores de Docker (suma de `docker stats`)          | PENDIENTE |
-| Ollama con `nemotron-3-nano:4b` cargado                  | PENDIENTE |
-| vLLM con `Qwen3-Embedding-0.6B`                          | PENDIENTE |
-| Ollama con `qwen2.5vl:7b` (solo en ingesta y evaluación) | PENDIENTE |
-| Total en la demo                                         | PENDIENTE |
+| Componente                                                     | RAM                          |
+| -------------------------------------------------------------- | ---------------------------- |
+| Contenedores de Docker (suma de `docker stats`)                | 1.60 GB (OpenSearch 1.39 GB) |
+| Ollama con `nemotron-3-nano:4b` cargado (contexto de 8192)     | 2.9 GB                       |
+| vLLM con `Qwen3-Embedding-0.6B` (3 procesos, medido con `top`) | 3.3 GB                       |
+| Ollama con `qwen2.5vl:7b` (solo en ingesta y evaluación)       | 6.0 GB                       |
+| **Total en la demo** (sin `qwen2.5vl`)                         | **~7.8 GB de 24 GB**         |
+
+vLLM se midió con `top` (columna MEM), porque en macOS la memoria que usa Metal/MLX no aparece en el RSS de `ps`. Durante la ingesta y la evaluación se suma `qwen2.5vl:7b` (~6 GB), para un pico de ~14 GB, dentro de los 24 GB.
 
 ## 5. Ingesta con Docling
 
@@ -567,6 +568,7 @@ backend: [docs/contrato_api.md](docs/contrato_api.md); los tipos están en [fron
   - En desarrollo, `npm run dev` hace de proxy de `/api` → `localhost:8000` (`vite.config.ts`).
 
 **`/` — Chat** ([frontend/src/pages/Chat.tsx](frontend/src/pages/Chat.tsx)):
+
 - **Historial entre turnos:** manda `POST /api/ask` con `{question, session_id}`. Guarda el `session_id` que devuelve
   la API y los mensajes en `sessionStorage`, así la conversación sigue al recargar la pestaña. "Nueva conversación"
   la reinicia.
@@ -580,6 +582,7 @@ backend: [docs/contrato_api.md](docs/contrato_api.md); los tipos están en [fron
   en el artículo.".
 
 **`/admin` — Panel** ([frontend/src/pages/Admin.tsx](frontend/src/pages/Admin.tsx)):
+
 - **Acceso:** pide el token, lo guarda en `sessionStorage` y lo manda en `X-Admin-Token`. Un `401` cierra la sesión
   con "Token incorrecto.".
 - **Filtros:** desde / hasta (fecha y hora, enviadas en ISO), solo errores, modelo (lista tomada de `by_model`) y
@@ -591,6 +594,7 @@ backend: [docs/contrato_api.md](docs/contrato_api.md); los tipos están en [fron
   caché y modelo). Las corridas con error se resaltan y muestran el mensaje de error.
 
 **Verificado contra la API real** (por nginx en `localhost:8080`):
+
 - `/` y `/admin` cargan, también al recargar.
 - `/api/ask` y `/api/admin/*` responden a través del proxy.
 - Las respuestas reales de `/api/ask`, `/api/admin/stats` y `/api/admin/runs` coinciden campo por campo y en tipos
@@ -690,7 +694,7 @@ levanta todo, en este orden de dependencias:
   - **Una sola URL:** como nginx sirve la SPA y hace de proxy a la API, una sola URL pública da el chat, `/admin` y
     la API (`/api/...`).
   - **El dominio no está en ningún archivo versionado:** el servicio corre `ngrok http --url=$NGROK_DOMAIN
-    frontend:80` dentro de `sh -c`, para que la variable se lea del entorno del contenedor (el compose no interpola
+frontend:80` dentro de `sh -c`, para que la variable se lea del entorno del contenedor (el compose no interpola
     `../.env`). Si `NGROK_DOMAIN` está vacío, ngrok asigna una URL aleatoria.
   - **Verificado:** la URL pública usa el dominio de `NGROK_DOMAIN` y responde `/api/healthz` (200), `/` y `/admin`
     (la SPA) y `/api/admin/stats` sin token (401).
@@ -733,9 +737,7 @@ levanta todo, en este orden de dependencias:
 
 ## 16. Contribuciones
 
-PENDIENTE (lo llenan los integrantes).
-
-| Integrante | Contribuciones |
-| ---------- | -------------- |
-| PENDIENTE  | PENDIENTE      |
-| PENDIENTE  | PENDIENTE      |
+| Integrante      | Contribuciones                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Maria Quetzalli | Infraestructura (`docker-compose.yml` con healthchecks, nginx como proxy, `.env.example`), modelos nativos en Mac (Ollama y vLLM con vllm-metal, `start_models.sh`, `start_all.sh`), ingesta Docling (`ingest/ingest.py`), índice híbrido en OpenSearch y búsqueda `hybrid_mixed` con RRF, agente Pydantic AI con validación de citas, FastAPI con `/ask` y `/admin`, caché e historial en Redis, persistencia en PostgreSQL, ngrok con dominio fijo, scripts `eval_retrieval.py`, `eval_answers.py` (LLM como juez) y `bench_cache.py`. |
+| PENDIENTE       | PENDIENTE                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
