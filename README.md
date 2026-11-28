@@ -6,7 +6,11 @@ local: los modelos en la Mac (GPU Metal) y el resto en Docker con un solo `docke
 
 **Integrantes:** (Maria Quetzalli Ramirez Martinez) · PENDIENTE (nombre de Persona B)
 
-## Cómo se cubre la rúbrica
+## Reproducir
+
+[Instalación reproducible](#12-instalación-reproducible)
+
+## Criterios
 
 | Criterio                                                                                  | Dónde está la evidencia                                                           |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
