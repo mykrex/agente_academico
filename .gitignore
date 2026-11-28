@@ -22,6 +22,9 @@ npm-debug.log*
 # --- Datos generados ---
 data/*.jsonl
 !data/eval_questions.jsonl
+!data/eval_questions.sample.jsonl
+# caché de traducciones de las preguntas: hace reproducible la evaluación
+!data/eval_queries_en.jsonl
 data/figures/
 logs/
 output/

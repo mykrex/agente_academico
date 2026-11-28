@@ -1,6 +1,6 @@
 # Índice de OpenSearch
 
-Lo crea la ingesta (`ingest/ingest.py`, función `index_body()`). Lo usan la recuperación (Bloque 4) y el agente (Bloque 5).
+Lo crea la ingesta (`ingest/ingest.py`, función `index_body()`). Lo usan la recuperación y el agente (Bloque 5).
 
 - **Nombre:** `paper_chunks` (variable `OPENSEARCH_INDEX`).
 - **Un documento por chunk.** `_id` es el `id` del chunk.
