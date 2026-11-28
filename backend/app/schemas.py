@@ -1,4 +1,4 @@
-"""Contratos estables del proyecto (Bloque 0).
+"""Contratos estables del proyecto.
 
 El frontend, la ingesta y la API dependen de estas clases.
 No cambiarlas sin avisar al equipo.

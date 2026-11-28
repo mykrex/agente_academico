@@ -1,0 +1,124 @@
+# Agente Académico — un solo `docker compose up -d` (desde infra/) levanta todo.
+# Los modelos (Ollama :11434 y vLLM :8001) corren NATIVOS en el host porque Docker en
+# macOS no tiene acceso a la GPU Metal; los contenedores los llaman por host.docker.internal.
+# Antes: ./scripts/start_models.sh   ·   Variables: ../.env (copia de .env.example)
+
+name: agente_academico
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    env_file: ../.env # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro # solo corre con el volumen vacío
+    ports:
+      - "127.0.0.1:5433:5432" # 5433 en el host: el 5432 lo ocupa un PostgreSQL local
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.4-alpine
+    # Solo caché/sesiones: tope de memoria y se expulsan las claves menos usadas.
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx1g
+      DISABLE_SECURITY_PLUGIN: "true" # solo local; no se publica fuera de 127.0.0.1
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - osdata:/usr/share/opensearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  ingest:
+    build: ../ingest
+    env_file: ../.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      HF_HOME: /cache/hf # modelos de Docling/tokenizer, para no descargarlos en cada build
+    volumes:
+      - ../data:/data # entra paper.pdf, sale chunks.jsonl (visible en el host)
+      - datavol:/cache
+    depends_on:
+      opensearch: { condition: service_healthy }
+    # One-shot: corre y termina. Su "healthcheck" es salir con código 0
+    # (la API espera con condition: service_completed_successfully).
+    restart: "no"
+
+  api:
+    build: ../backend
+    env_file: ../.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      opensearch: { condition: service_healthy }
+      ingest: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build: ../frontend
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  ngrok:
+    image: ngrok/ngrok:3.39.13-alpine
+    env_file: ../.env # NGROK_AUTHTOKEN (el entrypoint de la imagen lo lee)
+    command: ["http", "frontend:80", "--log", "stdout"] # la URL pública sale en `docker compose logs ngrok`
+    depends_on:
+      frontend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4040/api/tunnels | grep -q public_url"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  osdata:
+  datavol:
