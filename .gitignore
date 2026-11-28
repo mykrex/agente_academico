@@ -32,6 +32,3 @@ output/
 .DS_Store
 .vscode/
 .idea/
-
-# --- Otros ---
-data/paper.pdf
