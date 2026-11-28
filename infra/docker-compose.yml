@@ -109,8 +109,11 @@ services:
 
   ngrok:
     image: ngrok/ngrok:3.39.13-alpine
-    env_file: ../.env # NGROK_AUTHTOKEN (el entrypoint de la imagen lo lee)
-    command: ["http", "frontend:80", "--log", "stdout"] # la URL pública sale en `docker compose logs ngrok`
+    env_file: ../.env # NGROK_AUTHTOKEN y NGROK_DOMAIN (dominio fijo gratuito de ngrok)
+    # Se usa sh -c para que $NGROK_DOMAIN se lea del entorno del contenedor (viene de ../.env); el compose no
+    # interpola ../.env. Si NGROK_DOMAIN está vacío, ngrok asigna una URL aleatoria (sale en `docker compose logs ngrok`).
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["exec ngrok http $${NGROK_DOMAIN:+--url=$$NGROK_DOMAIN} frontend:80 --log stdout"]
     depends_on:
       frontend: { condition: service_healthy }
     healthcheck:

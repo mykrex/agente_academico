@@ -550,20 +550,54 @@ Capturas: PENDIENTE (`docs/admin.png`).
 
 ## 11. Interfaz React
 
-Vite + TypeScript, servida por nginx en el mismo origen que la API: `/api/*` se reenvía a `api:8000`, así un solo
-túnel de ngrok sirve para todo. Contrato con el backend: [docs/contrato_api.md](docs/contrato_api.md).
+Código: [frontend/](frontend/). React 19 + React Router 7 + Recharts 3, con Vite 8 y TypeScript. Contrato con el
+backend: [docs/contrato_api.md](docs/contrato_api.md); los tipos están en [frontend/src/types.ts](frontend/src/types.ts).
 
-Funcionalidad prevista, según el contrato con el backend:
+- **Build y servicio:** [frontend/Dockerfile](frontend/Dockerfile) es multi-stage.
+  - `node:22-alpine` corre `npm ci` y `npm run build` (`tsc -b && vite build`).
+  - nginx sirve `dist/` con [infra/nginx.conf](infra/nginx.conf): fallback de la SPA (recargar `/admin` no da 404)
+    y proxy de `/api/*` → `api:8000`.
+  - Todo queda en un solo origen (`localhost:8080` o la URL de ngrok).
+- **Llamadas a la API** ([frontend/src/api.ts](frontend/src/api.ts)):
+  - Todas van a `/api/...`.
+  - Un error HTTP se convierte en `ApiError(status, detail)` con el `detail` del backend; status 0 significa que no
+    hubo conexión.
+  - Con `VITE_USE_MOCK=true` usa datos simulados (`src/mocks.ts`) para desarrollar sin backend; en la imagen está en
+    `false`.
+  - En desarrollo, `npm run dev` hace de proxy de `/api` → `localhost:8000` (`vite.config.ts`).
 
-- **`/` (chat):** envía `POST /api/ask` con `{question, session_id}` y reenvía el `session_id` que devuelve la API
-  para mantener el historial entre turnos. Muestra el estado de carga mientras responde el agente, un banner de
-  error ante `429`/`500` (`{"detail": ...}`) y las citas (sección, página y tipo) bajo cada respuesta. Los rechazos
-  ("No está en el artículo.") se muestran sin citas.
-- **`/admin`:** pide el token (lo guarda en `sessionStorage`) y lo manda en `X-Admin-Token`. Muestra los KPIs de
-  `/api/admin/stats`, la gráfica de actividad por hora, la latencia por etapa, el uso por modelo y la tabla de
-  `/api/admin/runs` con sus filtros.
+**`/` — Chat** ([frontend/src/pages/Chat.tsx](frontend/src/pages/Chat.tsx)):
+- **Historial entre turnos:** manda `POST /api/ask` con `{question, session_id}`. Guarda el `session_id` que devuelve
+  la API y los mensajes en `sessionStorage`, así la conversación sigue al recargar la pestaña. "Nueva conversación"
+  la reinicia.
+- **Carga:** mientras responde el agente aparece "Buscando en el artículo y redactando la respuesta… N s", con un
+  contador de segundos, y el cuadro de texto se desactiva.
+- **Errores:** banner con mensaje propio para `429` ("Demasiadas preguntas seguidas…") y para la falta de
+  conexión; para lo demás muestra el `detail` del servidor. La pregunta que falló regresa al cuadro de texto.
+- **Citas:** bajo cada respuesta aparecen el tipo (Texto / Tabla / Figura), "§ sección · p. página", la latencia y
+  "desde caché" cuando aplica.
+- **Rechazos:** "No está en el artículo." se muestra con estilo distinto, sin citas y con la nota "Sin evidencia
+  en el artículo.".
 
-Detalles finales de la implementación: PENDIENTE (el frontend se está terminando). Capturas: PENDIENTE (`docs/chat.png`).
+**`/admin` — Panel** ([frontend/src/pages/Admin.tsx](frontend/src/pages/Admin.tsx)):
+- **Acceso:** pide el token, lo guarda en `sessionStorage` y lo manda en `X-Admin-Token`. Un `401` cierra la sesión
+  con "Token incorrecto.".
+- **Filtros:** desde / hasta (fecha y hora, enviadas en ISO), solo errores, modelo (lista tomada de `by_model`) y
+  límite (1–500).
+- **KPIs:** corridas, conversaciones, tokens de entrada y de salida, latencia promedio y p95, tasa de cache hit y
+  errores.
+- **Gráficas:** actividad por hora y latencia promedio por etapa (recuperación contra LLM).
+- **Tablas:** uso por modelo y corridas recientes (hora, pregunta, respuesta desplegable, tokens in/out, latencia,
+  caché y modelo). Las corridas con error se resaltan y muestran el mensaje de error.
+
+**Verificado contra la API real** (por nginx en `localhost:8080`):
+- `/` y `/admin` cargan, también al recargar.
+- `/api/ask` y `/api/admin/*` responden a través del proxy.
+- Las respuestas reales de `/api/ask`, `/api/admin/stats` y `/api/admin/runs` coinciden campo por campo y en tipos
+  con las interfaces de `types.ts`.
+- Los filtros con el formato que manda el panel (fechas ISO, `model`, `errors_only`) funcionan.
+
+Captura del chat: PENDIENTE (`docs/chat.png`).
 
 ## 12. Instalación reproducible
 
@@ -651,11 +685,18 @@ levanta todo, en este orden de dependencias:
   índice ya existe (`FORCE_REINGEST=false`).
 - **Seguridad:** OpenSearch corre sin su plugin de seguridad solo porque se publica únicamente en `127.0.0.1`.
   Las credenciales viven en `.env`, que está en `.gitignore`; solo se versiona `.env.example`, con placeholders.
-- **Exponer la demo con ngrok:** el servicio `ngrok` abre un túnel HTTPS hacia `frontend:80` con `NGROK_AUTHTOKEN`
-  del `.env`. Como nginx sirve la SPA y hace de proxy a la API, una sola URL pública da el chat, `/admin` y la API.
-  La URL sale en `cd infra && docker compose logs ngrok | grep -o 'https://[^ ]*'`.
-  - PENDIENTE: usar el dominio fijo gratuito de `NGROK_DOMAIN` (`http --url=$NGROK_DOMAIN frontend:80`) y
-    verificar que la URL pública carga el chat y `/admin`.
+- **Exponer la demo con ngrok:** el servicio `ngrok` abre un túnel HTTPS hacia `frontend:80` en el **dominio fijo
+  gratuito** de ngrok (`NGROK_DOMAIN`), autenticado con `NGROK_AUTHTOKEN`; las dos variables vienen del `.env`.
+  - **Una sola URL:** como nginx sirve la SPA y hace de proxy a la API, una sola URL pública da el chat, `/admin` y
+    la API (`/api/...`).
+  - **El dominio no está en ningún archivo versionado:** el servicio corre `ngrok http --url=$NGROK_DOMAIN
+    frontend:80` dentro de `sh -c`, para que la variable se lea del entorno del contenedor (el compose no interpola
+    `../.env`). Si `NGROK_DOMAIN` está vacío, ngrok asigna una URL aleatoria.
+  - **Verificado:** la URL pública usa el dominio de `NGROK_DOMAIN` y responde `/api/healthz` (200), `/` y `/admin`
+    (la SPA) y `/api/admin/stats` sin token (401).
+  - **Cómo probarla:** `curl -H 'ngrok-skip-browser-warning: 1' https://<NGROK_DOMAIN>/api/healthz`. El header
+    evita la página de aviso que ngrok muestra en el plan gratuito.
+  - **Inspector local** (dentro del contenedor): `cd infra && docker compose exec ngrok wget -qO- http://127.0.0.1:4040/api/tunnels`.
 
 ## 14. Extra
 
