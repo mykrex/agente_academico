@@ -1,21 +1,51 @@
-Recuperación sobre 5 preguntas con respuesta (eval_questions.sample.jsonl); top-5, híbrida = RRF (k=60) sobre el top-20 de cada método.
+Recuperación sobre 16 preguntas con respuesta (eval_questions.jsonl): text 10, table 3, figure 3. Híbrida = RRF (k=60) sobre el top-20 de cada método.
 
-| Método | Consulta | Hit@5 | MRR@5 |
-|---|---|---|---|
-| bm25 | pregunta original (es) | 0.40 | 0.30 |
-| knn | pregunta original (es) | 1.00 | 0.85 |
-| hybrid | pregunta original (es) | 0.80 | 0.64 |
-| bm25 | consulta traducida (en) | 1.00 | 0.87 |
-| knn | consulta traducida (en) | 1.00 | 0.87 |
-| hybrid | consulta traducida (en) | 1.00 | 0.87 |
+| Método | Consulta | Hit@1 | Hit@3 | Hit@5 | MRR@5 |
+|---|---|---|---|---|---|
+| bm25 | pregunta original (es) | 0.19 | 0.38 | 0.50 | 0.31 |
+| knn | pregunta original (es) | 1.00 | 1.00 | 1.00 | 1.00 |
+| hybrid | pregunta original (es) | 0.44 | 0.69 | 0.88 | 0.60 |
+| bm25 | consulta traducida (en) | 0.75 | 0.94 | 1.00 | 0.85 |
+| knn | consulta traducida (en) | 0.88 | 1.00 | 1.00 | 0.93 |
+| hybrid | consulta traducida (en) | 0.81 | 1.00 | 1.00 | 0.91 |
 
-Preguntas sin respuesta en el paper (1): no cuentan para Hit@5. Puntaje del top-1 (consulta en inglés) frente al promedio de las preguntas con respuesta:
+Acuerdo entre BM25 y kNN por pregunta, y aciertos de la híbrida en cada grupo (aciertos / preguntas del grupo):
 
-| Método | top-1 sin respuesta | top-1 con respuesta (promedio) |
+| Consulta | Corte | Los dos | Solo BM25 | Solo kNN | Ninguno |
+|---|---|---|---|---|---|
+| pregunta original (es) | Hit@1 | 3 (híbrida 3/3) | 0 | 13 (híbrida 4/13) | 0 |
+| pregunta original (es) | Hit@5 | 8 (híbrida 8/8) | 0 | 8 (híbrida 6/8) | 0 |
+| consulta traducida (en) | Hit@1 | 10 (híbrida 10/10) | 2 (híbrida 2/2) | 4 (híbrida 1/4) | 0 |
+| consulta traducida (en) | Hit@5 | 16 (híbrida 16/16) | 0 | 0 | 0 |
+
+Posición del primer chunk correcto en el top-5 (– = no aparece):
+
+| Pregunta | Tipo | Esperado | bm25 es | knn es | hybrid es | bm25 en | knn en | hybrid en |
+|---|---|---|---|---|---|---|---|---|
+| q01 | text | 3.2.8. SCTP | 1 | 1 | 1 | 1 | 2 | 1 |
+| q02 | text | 3.3.8. Agriculture | 5 | 1 | 2 | 2 | 1 | 1 |
+| q03 | text | 4. Security attacks in internet of thing | 2 | 1 | 1 | 1 | 1 | 1 |
+| q04 | text | 5. Security issue address using machine  | – | 1 | 5 | 1 | 1 | 1 |
+| q05 | text | 6. Security issue address using artifici | 1 | 1 | 1 | 1 | 1 | 1 |
+| q06 | text | 7. Security issue address using blockcha | 1 | 1 | 1 | 1 | 1 | 1 |
+| q07 | text | 8.1.3. Critical analysis of artificial i | – | 1 | 5 | 4 | 1 | 2 |
+| q08 | text | 8.2. Research challenges | – | 1 | – | 1 | 1 | 1 |
+| q09 | text | 9. Conclusion | – | 1 | 4 | 1 | 3 | 1 |
+| q10 | text | 3.1. IoT infrastructure | – | 1 | 2 | 1 | 1 | 1 |
+| q11 | table | Table 2 | – | 1 | 2 | 1 | 1 | 1 |
+| q12 | table | Table 6 | – | 1 | 1 | 1 | 1 | 1 |
+| q13 | table | Table 8 | 5 | 1 | 2 | 1 | 1 | 1 |
+| q14 | figure | Fig. 1 | 2 | 1 | 1 | 1 | 1 | 1 |
+| q15 | figure | Fig. 4 | – | 1 | – | 3 | 1 | 2 |
+| q16 | figure | Fig. 7 | 2 | 1 | 1 | 2 | 1 | 2 |
+
+Preguntas sin respuesta en el paper (4): no cuentan para los Hit@k. Puntaje del top-1 con la consulta en inglés (mín.–máx. y promedio):
+
+| Método | Sin respuesta | Con respuesta |
 |---|---|---|
-| bm25 | 3.818 | 6.321 |
-| knn | 0.812 | 0.847 |
-| hybrid | 0.033 | 0.033 |
+| bm25 | 2.376–6.068 (prom. 3.849) | 2.747–16.933 (prom. 7.785) |
+| knn | 0.735–0.782 (prom. 0.752) | 0.758–0.883 (prom. 0.832) |
+| hybrid | 0.032–0.033 (prom. 0.032) | 0.032–0.033 (prom. 0.033) |
 
-Latencia media por búsqueda: bm25 6 ms, knn 64 ms, hybrid 5 ms.
-Caché de embeddings de consultas (Redis) en esta corrida: 21 aciertos, 3 fallos.
+Latencia media por búsqueda: bm25 3 ms, knn 48 ms, hybrid 4 ms.
+Caché de embeddings de consultas (Redis) en esta corrida: 40 aciertos, 40 fallos.

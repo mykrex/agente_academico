@@ -1,19 +1,21 @@
-"""Evaluación de la recuperación: Hit@5 y MRR@5 de bm25 / knn / hybrid, con la pregunta original
+"""Evaluación de la recuperación: Hit@1/3/5 y MRR@5 de bm25 / knn / hybrid, con la pregunta original
 (español) y con la consulta reescrita en inglés por el LLM (lo mismo que hará el agente).
 
 Corre dentro de la imagen de la API (usa backend/app/retrieval.py, OpenSearch, Redis, vLLM y Ollama):
 
     cd infra
     docker compose run --rm --no-deps -v ../scripts:/app/scripts:ro -v ../data:/app/data \
-        api python scripts/eval_retrieval.py --questions data/eval_questions.sample.jsonl
+        api python scripts/eval_retrieval.py            # --questions otro.jsonl para usar otro archivo
 
-Entrada (una pregunta por línea):
+Entrada (una pregunta por línea, por defecto data/eval_questions.jsonl):
     {id, type: text|table|figure|none, question, expected_section, expected_page, expected_answer}
-Acierto = un chunk del top-5 que coincide con lo esperado:
+Acierto = un chunk del top-k que coincide con lo esperado:
     text:          la section del chunk contiene expected_section ("3.2.1. MQTT").
     table/figure:  el caption empieza con expected_section ("Table 8", "Fig. 3"),
                    o el chunk es de ese kind y está en expected_page.
-    none:          no cuenta para Hit@5; se reporta aparte (puntaje del top-1).
+    none:          no cuenta para los Hit@k; se reporta aparte (puntaje del top-1).
+Acuerdo entre métodos (por pregunta e idioma, a Hit@1 y a Hit@5): aciertan los dos, solo BM25,
+solo kNN o ninguno, y si la híbrida recupera los casos en que falla uno de los dos.
 Salidas: tabla markdown (stdout y data/eval_retrieval.md) y detalle en data/eval_retrieval_results.csv.
 Las traducciones se guardan en data/eval_queries_en.jsonl y se reutilizan (evaluación reproducible).
 """
@@ -33,9 +35,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # /app → impo
 from app import cache, retrieval  # noqa: E402
 from app.settings import settings  # noqa: E402
 
-K = 5
+K = 5  # se recuperan 5 chunks (top-k del agente)
+CUTOFFS = [1, 3, 5]  # Hit@1/3/5: con pocos chunks buscables Hit@5 se satura y no distingue métodos
+CUTOFFS_AGREEMENT = [1, 5]
 MODES = ["bm25", "knn", "hybrid"]
 LANGS = {"es": "pregunta original (es)", "en": "consulta traducida (en)"}
+AGREEMENT_CATEGORIES = ["los dos", "solo bm25", "solo knn", "ninguno"]
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -63,6 +68,15 @@ def is_hit(chunk, q: dict) -> bool:
         return expected in chunk.section
     caption_match = bool(chunk.caption) and re.match(rf"{re.escape(expected)}\b", chunk.caption) is not None
     return caption_match or (chunk.kind == q["type"] and chunk.page == q.get("expected_page"))
+
+
+def hit(rank, cutoff: int) -> bool:
+    """rank = posición del primer acierto (1..K) o 0 si no hay."""
+    return bool(rank) and rank <= cutoff
+
+
+def agreement_category(bm25_hit: bool, knn_hit: bool) -> str:
+    return {(True, True): "los dos", (True, False): "solo bm25", (False, True): "solo knn"}.get((bm25_hit, knn_hit), "ninguno")
 
 
 def describe(chunk) -> str:
@@ -101,8 +115,21 @@ async def main() -> None:
                     "hit_rank": rank, "top1_score": round(chunks[0].score, 4) if chunks else "",
                     "top5": " | ".join(describe(c) for c in chunks),
                 })
-
     stats_after = await retrieval.embed_cache_stats()
+
+    # ---- acuerdo BM25 / kNN por pregunta e idioma (se agrega a cada fila del CSV)
+    rank_of = {(r["id"], r["lang"], r["mode"]): r["hit_rank"] for r in rows}
+    agreement = {}  # (id, lang, cutoff) → categoría
+    for q in answerable:
+        for lang in LANGS:
+            for cutoff in CUTOFFS_AGREEMENT:
+                agreement[q["id"], lang, cutoff] = agreement_category(
+                    hit(rank_of[q["id"], lang, "bm25"], cutoff), hit(rank_of[q["id"], lang, "knn"], cutoff)
+                )
+    for r in rows:
+        for cutoff in CUTOFFS_AGREEMENT:
+            r[f"agreement_at{cutoff}"] = agreement.get((r["id"], r["lang"], cutoff), "")
+
     args.out_csv.parent.mkdir(parents=True, exist_ok=True)
     with args.out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
@@ -111,34 +138,66 @@ async def main() -> None:
 
     # ---- tabla principal (solo preguntas con respuesta)
     lines = [
-        f"Recuperación sobre {len(answerable)} preguntas con respuesta ({args.questions.name}); "
-        f"top-{K}, híbrida = RRF (k={retrieval.RRF_K}) sobre el top-{retrieval.CANDIDATES} de cada método.",
+        f"Recuperación sobre {len(answerable)} preguntas con respuesta ({args.questions.name}): "
+        + ", ".join(f"{t} {sum(q['type'] == t for q in answerable)}" for t in ("text", "table", "figure"))
+        + f". Híbrida = RRF (k={retrieval.RRF_K}) sobre el top-{retrieval.CANDIDATES} de cada método.",
         "",
-        "| Método | Consulta | Hit@5 | MRR@5 |",
-        "|---|---|---|---|",
+        "| Método | Consulta | " + " | ".join(f"Hit@{c}" for c in CUTOFFS) + f" | MRR@{K} |",
+        "|---|---|" + "---|" * (len(CUTOFFS) + 1),
     ]
     for lang, lang_label in LANGS.items():
         for mode in MODES:
-            ranks = [r["hit_rank"] for r in rows if r["lang"] == lang and r["mode"] == mode and r["type"] != "none"]
-            hit = mean(1.0 if r else 0.0 for r in ranks) if ranks else 0.0
-            mrr = mean(1.0 / r if r else 0.0 for r in ranks) if ranks else 0.0
-            lines.append(f"| {mode} | {lang_label} | {hit:.2f} | {mrr:.2f} |")
+            ranks = [rank_of[q["id"], lang, mode] for q in answerable]
+            hits_at = " | ".join(f"{mean(hit(r, c) for r in ranks):.2f}" for c in CUTOFFS)
+            mrr = mean(1.0 / r if r else 0.0 for r in ranks)
+            lines.append(f"| {mode} | {lang_label} | {hits_at} | {mrr:.2f} |")
 
-    # ---- preguntas sin respuesta: puntaje del top-1 frente al promedio de las que sí tienen
+    # ---- acuerdo entre métodos y qué hace la híbrida en cada caso
+    lines += [
+        "",
+        "Acuerdo entre BM25 y kNN por pregunta, y aciertos de la híbrida en cada grupo (aciertos / preguntas del grupo):",
+        "",
+        "| Consulta | Corte | Los dos | Solo BM25 | Solo kNN | Ninguno |",
+        "|---|---|---|---|---|---|",
+    ]
+    for lang, lang_label in LANGS.items():
+        for cutoff in CUTOFFS_AGREEMENT:
+            cells = []
+            for category in AGREEMENT_CATEGORIES:
+                group = [q["id"] for q in answerable if agreement[q["id"], lang, cutoff] == category]
+                hybrid_ok = sum(hit(rank_of[qid, lang, "hybrid"], cutoff) for qid in group)
+                cells.append(f"{len(group)} (híbrida {hybrid_ok}/{len(group)})" if group else "0")
+            lines.append(f"| {lang_label} | Hit@{cutoff} | " + " | ".join(cells) + " |")
+
+    # ---- detalle por pregunta: posición del primer acierto (– = fuera del top-5)
+    lines += [
+        "",
+        f"Posición del primer chunk correcto en el top-{K} (– = no aparece):",
+        "",
+        "| Pregunta | Tipo | Esperado | " + " | ".join(f"{m} {lang}" for lang in LANGS for m in MODES) + " |",
+        "|---|---|---|" + "---|" * (len(LANGS) * len(MODES)),
+    ]
+    for q in answerable:
+        cells = [str(rank_of[q["id"], lang, m] or "–") for lang in LANGS for m in MODES]
+        lines.append(f"| {q['id']} | {q['type']} | {q['expected_section'][:40]} | " + " | ".join(cells) + " |")
+
+    # ---- preguntas sin respuesta: puntaje del top-1 frente a las que sí tienen
     if unanswerable:
         lines += [
             "",
-            f"Preguntas sin respuesta en el paper ({len(unanswerable)}): no cuentan para Hit@5. "
-            "Puntaje del top-1 (consulta en inglés) frente al promedio de las preguntas con respuesta:",
+            f"Preguntas sin respuesta en el paper ({len(unanswerable)}): no cuentan para los Hit@k. "
+            "Puntaje del top-1 con la consulta en inglés (mín.–máx. y promedio):",
             "",
-            "| Método | top-1 sin respuesta | top-1 con respuesta (promedio) |",
+            "| Método | Sin respuesta | Con respuesta |",
             "|---|---|---|",
         ]
         for mode in MODES:
-            none_scores = [r["top1_score"] for r in rows if r["lang"] == "en" and r["mode"] == mode and r["type"] == "none" and r["top1_score"] != ""]
-            ok_scores = [r["top1_score"] for r in rows if r["lang"] == "en" and r["mode"] == mode and r["type"] != "none" and r["top1_score"] != ""]
-            none_txt = ", ".join(f"{s:.3f}" for s in none_scores)
-            lines.append(f"| {mode} | {none_txt} | {mean(ok_scores):.3f} |" if ok_scores else f"| {mode} | {none_txt} | - |")
+            cols = []
+            for group in (unanswerable, answerable):
+                ids = {q["id"] for q in group}
+                scores = [r["top1_score"] for r in rows if r["lang"] == "en" and r["mode"] == mode and r["id"] in ids and r["top1_score"] != ""]
+                cols.append(f"{min(scores):.3f}–{max(scores):.3f} (prom. {mean(scores):.3f})" if scores else "-")
+            lines.append(f"| {mode} | {cols[0]} | {cols[1]} |")
 
     hits = stats_after["hits"] - stats_before["hits"]
     misses = stats_after["misses"] - stats_before["misses"]
