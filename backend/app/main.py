@@ -1,4 +1,4 @@
-"""API del Agente Académico (FastAPI). Contrato: docs/GUIA_FRONTEND.md, sección 4.
+"""API del Agente Académico (FastAPI).
 
 POST /ask            pregunta → Answer con citas (agente + caché + historial de sesión)
 GET  /healthz        Postgres, Redis y OpenSearch

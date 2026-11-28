@@ -59,7 +59,7 @@ class AskResponse(BaseModel):
     run_id: UUID
 
 
-# ---------------------------------------------------------------- /admin (docs/GUIA_FRONTEND.md, sección 4)
+# ---------------------------------------------------------------- /admin
 
 
 class ModelUsage(BaseModel):
