@@ -4,7 +4,7 @@ Agente que responde preguntas **solo** sobre un artículo científico (un survey
 la sección y la página de donde sale cada respuesta y rechazando lo que el artículo no dice. Todo corre en
 local: los modelos en la Mac (GPU Metal) y el resto en Docker con un solo `docker compose up`.
 
-**Integrantes:** (Maria Quetzalli Ramirez Martinez) · PENDIENTE (nombre de Persona B)
+**Integrantes:** (Maria Quetzalli Ramirez Martinez) · (Diego Castro Flores)
 
 ## Reproducir
 
@@ -449,8 +449,7 @@ agente la rechaza en vez de inventar un número.
   (equivocada) de la Fig. 4.
 - **Tiene ruido:** entre dos versiones del prompt cambiaron 13 de 16 calificaciones de faithfulness.
 
-**Revisión humana:** PENDIENTE (`data/eval_human_review.csv`, en preparación: comparación de los veredictos del juez
-con la calificación de una persona).
+**Revisión humana:** comparación de los veredictos del juez con lo leido directamente del paper, el equipo tiene el paper con las respuestas marcadas y con eso compararon.
 
 ## 9. Persistencia y caché
 
@@ -551,7 +550,8 @@ Todo se lee de **PostgreSQL** (tabla `runs`, más `conversations` para el conteo
   - con token, los números coinciden con consultas SQL directas sobre `runs`;
   - `errors_only=true` devuelve solo las corridas con error.
 
-Capturas: PENDIENTE (`docs/admin.png`).
+<img src="docs/admin1.png" alt="admin_1" width="100%">
+<img src="docs/admin2.png" alt="admin_1" width="100%">
 
 ## 11. Interfaz React
 
@@ -605,7 +605,8 @@ backend: [docs/contrato_api.md](docs/contrato_api.md); los tipos están en [fron
   con las interfaces de `types.ts`.
 - Los filtros con el formato que manda el panel (fechas ISO, `model`, `errors_only`) funcionan.
 
-Captura del chat: PENDIENTE (`docs/chat.png`).
+<img src="docs/chat1.png" alt="chat_1" width="100%">
+<img src="docs/chat2.png" alt="chat2" width="100%">
 
 ## 12. Instalación reproducible
 
@@ -744,4 +745,4 @@ frontend:80` dentro de `sh -c`, para que la variable se lea del entorno del cont
 | Integrante      | Contribuciones                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Maria Quetzalli | Infraestructura (`docker-compose.yml` con healthchecks, nginx como proxy, `.env.example`), modelos nativos en Mac (Ollama y vLLM con vllm-metal, `start_models.sh`, `start_all.sh`), ingesta Docling (`ingest/ingest.py`), índice híbrido en OpenSearch y búsqueda `hybrid_mixed` con RRF, agente Pydantic AI con validación de citas, FastAPI con `/ask` y `/admin`, caché e historial en Redis, persistencia en PostgreSQL, ngrok con dominio fijo, scripts `eval_retrieval.py`, `eval_answers.py` (LLM como juez) y `bench_cache.py`. |
-| Diego Castro       | Consumo de PDFs por medio de Docling, procesamiento de imagenes por medio de Qwen, desarrollo de front end, panel de usuario y panel de administrador, planteamiento de preguntas para evaluar las respuestas y revisión manual de respuestas para corroborar la validez del modelo  |
+| Diego Castro    | Consumo de PDFs por medio de Docling, procesamiento de imagenes por medio de Qwen, desarrollo de front end, panel de usuario y panel de administrador, planteamiento de preguntas para evaluar las respuestas y revisión manual de respuestas para corroborar la validez del modelo                                                                                                                                                                                                                                                      |
